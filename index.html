@@ -859,7 +859,11 @@ function workerMain() {
                 tc: new Int32Array(2 * (Math.ceil(n / c) + 8)),
                 L: Math.ceil(n / c) + 8,
                 H: new Uint16Array(2 * c * (Math.ceil(n / c) + 8)),
-                hist: [new Array(c).fill(null), new Array(c).fill(null)]
+                dn1: new Int32Array(2 * c),
+                                dn2: new Int32Array(2 * c),
+                                dR: new Int32Array(2 * c),
+                                dM: new Int32Array(2 * c),
+                                hist: [new Array(c).fill(null), new Array(c).fill(null)]
       };
       states.push(st);
       stateByC[c] = st;
@@ -872,7 +876,21 @@ function workerMain() {
       if (s > st.maxLen[k][r]) st.maxLen[k][r] = s;
     };
 
-    const curLeader = { REV: {}, MOM: {} };
+    const dethRev = {}, dethMom = {};
+        const devEnd = (st, r, col, s) => {
+          const k = col === 1 ? 0 : 1, ix = k * st.c + r;
+          const a = st.dn1[ix];
+          if (s < 2 && !st.dM[ix] && a >= 1 && st.dn2[ix] === a) st.dM[ix] = a + 1;
+          st.dn1[ix] = a + 1;
+          if (s >= 2) { st.dn2[ix]++; if (st.dn2[ix] === 1) st.dR[ix] = st.dn1[ix]; }
+        };
+        const devOpen = (st, r, col, s) => {
+          const k = col === 1 ? 0 : 1, ix = k * st.c + r;
+          st.dn1[ix]++;
+          if (s >= 2) { st.dn2[ix]++; if (st.dn2[ix] === 1) st.dR[ix] = st.dn1[ix]; }
+        };
+    
+        const curLeader = { REV: {}, MOM: {} };
     const dethroneLog = { REV: {}, MOM: {} };
     const tradeStats = { REV: {}, MOM: {} };
     const candidates = {};
@@ -1082,7 +1100,7 @@ function workerMain() {
                 }
 
         const streakEnded = newS === 1 && oldS > 0 && oldC !== 0 && cont;
-        if (streakEnded) record(st, row, oldC, oldS);
+        if (streakEnded) { record(st, row, oldC, oldS); devEnd(st, row, oldC, oldS); }
         st.rowColor[row] = newC; st.rowStreak[row] = newS; st.rowCol[row] = col;
       }
 
@@ -1091,7 +1109,7 @@ function workerMain() {
 
     for (const st of states) {
       for (let r = 0; r < st.c; r++) {
-        if (st.rowStreak[r] >= 1 && st.rowColor[r] !== 0) record(st, r, st.rowColor[r], st.rowStreak[r]);
+        if (st.rowStreak[r] >= 1 && st.rowColor[r] !== 0) { record(st, r, st.rowColor[r], st.rowStreak[r]); devOpen(st, r, st.rowColor[r], st.rowStreak[r]); }
       }
     }
 
@@ -1118,10 +1136,18 @@ function workerMain() {
 
     const finalStanding = buildSignalsFromStates(states, pair, false);
         var wbest = buildCmpBest(states, pair);
+                for (const stD of states) {
+                  for (let dix = 0; dix < 2 * stD.c; dix++) {
+                    if (stD.dR[dix]) dethRev[stD.dR[dix]] = (dethRev[stD.dR[dix]] || 0) + 1;
+                    if (stD.dM[dix]) dethMom[stD.dM[dix]] = (dethMom[stD.dM[dix]] || 0) + 1;
+                  }
+                }
         self.postMessage({
           revs: finalStanding.revAll,
           moms: finalStanding.momAll,
           revsW: wbest.revs,
+                    dethRev: dethRev,
+                    dethMom: dethMom,
           momsW: wbest.moms,
       dethroneLog,
       tradeStats,
@@ -1324,6 +1350,7 @@ function workerScan(prices, minC, maxC, pair, startTsUtc, onProgress, pre, sess 
                     for (const x of (d.revsW || [])) { x.sess = sess; revsW.push(x); }
                     for (const x of (d.momsW || [])) { x.sess = sess; momsW.push(x); }
           Object.assign(meta.candidates, d.candidates);
+                    dethAdd(sess, d.dethRev, d.dethMom);
           for (const t of ["REV", "MOM"]) {
             Object.assign(meta.dethroneLog[t], d.dethroneLog[t]);
             Object.assign(meta.tradeStats[t], d.tradeStats[t]);
@@ -1447,6 +1474,52 @@ async function workerScanSessionsOld(prices, cMin, cMax, pair, startTs, winSec, 
 function setScanView(on) { $("settingsOverlay").classList.toggle("scanning", on); }
 
 let lastLog = "";
+var dethAcc = {};
+var dethOpen = true;
+function dethAdd(sess, rv, mm) {
+  var a = dethAcc[sess] || (dethAcc[sess] = { REV: {}, MOM: {} }), k;
+  if (rv) for (k in rv) a.REV[k] = (a.REV[k] || 0) + rv[k];
+  if (mm) for (k in mm) a.MOM[k] = (a.MOM[k] || 0) + mm[k];
+}
+function toggleDethOpen() { dethOpen = !dethOpen; renderTable(); }
+function dethHtml() {
+  var keys = Object.keys(dethAcc);
+  if (!keys.length) return "";
+  var sel = (sessSel && dethAcc[sessSel]) ? sessSel : 0;
+  var a = { REV: {}, MOM: {} }, tot = { REV: 0, MOM: 0 }, mx = 0, used = 0;
+  keys.forEach(function (sk) {
+    if (sel && +sk !== sel) return;
+    used++;
+    ["REV", "MOM"].forEach(function (tp) {
+      var src = dethAcc[sk][tp];
+      for (var kk in src) {
+        a[tp][kk] = (a[tp][kk] || 0) + src[kk];
+        tot[tp] += src[kk];
+        if (+kk > mx) mx = +kk;
+      }
+    });
+  });
+  var lbl = sel ? "S" + sel : (used > 1 ? used + " SLICES" : "FULL RANGE");
+  var head = '<div onclick="toggleDethOpen()" style="flex:none;cursor:pointer;padding:6px 8px;border-bottom:1px solid var(--border2);font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--green);display:flex;justify-content:space-between"><span>DEATHS PER C1 &middot; ' + lbl + ' &middot; MOM ' + tot.MOM + ' &middot; REV ' + tot.REV + '</span><span>' + (dethOpen ? "\u25BE" : "\u25B8") + '</span></div>';
+  if (!dethOpen) return '<div style="flex:none">' + head + '</div>';
+  var N = Math.max(10, mx), n = Math.min(N, 40);
+  var tbl = function (tp) {
+    var h = a[tp], cnt = [], pk = 0, rows = "", rr, kk, c, lab, st;
+    for (rr = 1; rr <= n; rr++) {
+      c = 0;
+      if (rr === n && N > n) { for (kk in h) if (+kk >= n) c += h[kk]; } else c = h[rr] || 0;
+      cnt[rr] = c;
+      if (c > (cnt[pk] || 0)) pk = rr;
+    }
+    for (rr = 1; rr <= n; rr++) {
+      lab = (rr === n && N > n) ? "C1-" + n + "+" : "C1-" + rr;
+      st = (rr === pk && cnt[rr] > 0) ? ' style="background:rgba(61,220,245,.18);font-weight:700"' : "";
+      rows += '<tr' + st + '><td style="text-align:left;padding:2px 10px">' + lab + '</td><td style="text-align:right;padding:2px 10px">' + cnt[rr] + '</td></tr>';
+    }
+    return '<table style="width:auto;min-width:170px;border-collapse:collapse;font-family:var(--mono);font-size:13px"><thead><tr><th colspan="2" style="padding:3px 10px;text-align:center;border-bottom:1px solid var(--border2)">' + tp + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  };
+  return '<div style="flex:none">' + head + '<div style="display:flex;gap:14px;padding:6px 8px;max-height:45vh;overflow:auto;border-bottom:1px solid var(--border2)">' + tbl("MOM") + tbl("REV") + '</div></div>';
+}
 function setLog(t) {
   if (!t || t === lastLog) return;
   lastLog = t;
@@ -1505,8 +1578,9 @@ async function runScan() {
   }
   last = { sessCount: fullCount, sessMin, startIST: cfg.from, winSec, sliceNo };
   simData = {};
-  scanMeta = {};
-  xsView = last.sessCount > 1;
+    scanMeta = {};
+    dethAcc = {};
+    xsView = last.sessCount > 1;
   $("xsBtn").style.display = xsView ? "inline-block" : "none";
   $("xsBtn").classList.toggle("on", xsView);
 
@@ -1941,7 +2015,7 @@ function renderTable() {
   const rev = wsBuild(activeSourceRevs);
   const mom = wsBuild(activeSourceMoms);
 
-  const area = $("tableArea"), rank = "";
+  const area = $("tableArea"), rank = dethHtml();
   if (xsView && last.sessCount > 1 && sessSel == null) { area.innerHTML = rank + buildXsHTML(); return; }
   if (!rev.length && !mom.length) {
     area.innerHTML = rank + '<div class="state-empty"><div style="font-size:36px">○</div><div>No signals at current filters</div><div>Try lowering Min % or adjusting filters</div></div>';
