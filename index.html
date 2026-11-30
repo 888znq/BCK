@@ -694,15 +694,15 @@ function workerMain() {
                     }
                     if (best >= 0) { _used[_qS[best]] = 1; nUsed++; win.push(best); }
                   }
-                  win.sort((a, b) => _qS[a] - _qS[b]);
-                  for (const j of win) {
-                    const c1 = _qC1[j], c2 = _qC2[j], q = Math.round(c2 / c1 * 100);
-                    (mom ? moms : revs).push({ pair, c, r: _qR[j], s1: _qS[j], s2: _qS[j] + 1, c1, c2, col: _qK[j] ? "R" : "G", pct: mom ? q : 100 - q, type: mom ? "MOM" : "REV" });
-                  }
-                }
-              }
-              return { rev: revs, mom: moms, revAll: revs, momAll: moms };
-            }
+                  for (let j = 0; j < nq; j++) {
+                                      if (_mB[j] < 0) continue;
+                                      const c1 = _qC1[j], c2 = _qC2[j], q = Math.round(c2 / c1 * 100);
+                                      (mom ? moms : revs).push({ pair, c, r: _qR[j], s1: _qS[j], s2: _qS[j] + 1, c1, c2, col: _qK[j] ? "R" : "G", pct: mom ? q : 100 - q, type: mom ? "MOM" : "REV" });
+                                    }
+                                  }
+                                }
+                                return { rev: revs, mom: moms, revAll: revs, momAll: moms };
+                              }
             function buildSignalsFromStatesOld(states, pair, includeActive) {
           const revs = [], moms = [];
           for (let si = 0; si < states.length; si++) {
@@ -1772,17 +1772,17 @@ function buildRow(d) {
 }
 
 function buildRows(data) {
-  return data.filter(d => lvlSel == null || d.s1 === lvlSel).map(buildRow).join("");
+  return data.map(buildRow).join("");
 }
 
 function buildPane(label, data) {
   const hb = "background:none;border:1px solid var(--border2);color:inherit;cursor:pointer;padding:0 3px;font:inherit;font-size:9px;border-radius:3px;margin:0 2px";
-  const stH = `<button type="button" onclick="toggleLvlSort()" title="Level filter: click to cycle ALL, X1 to X9" style="${hb};padding:0 8px">LVL ${lvlSel == null ? "ALL" : "X" + lvlSel}</button>`;
-  const c2H = `<button type="button" class="c2-dn" title="Lower min C2" style="${hb}">◀</button>C2${minC2 == null ? "" : "=" + minC2}<button type="button" class="c2-up" title="Raise min C2" style="${hb}">▶</button>`;
+  const stH = `<span>LEVEL</span>`;
+  const c2H = `<span>C2</span>`;
   const body = data.length
     ? `<table>${SIG_COLS}<thead><tr><th>PAIR</th><th>CYCLE</th><th>ROW</th><th>${stH}</th><th>C1</th><th>${c2H}</th><th>PROB%</th></tr></thead><tbody>${buildRows(data)}</tbody></table>`
     : '<div class="state-empty"><span>○</span><span>No signals</span></div>';
-  const lvlTxt = row0Btn() + (lvlSel == null ? "ALL LEVELS" : "X" + lvlSel + "→X" + (lvlSel + 1)) + " · " + (lvlSel == null ? data.length : data.filter(d => d.s1 === lvlSel).length);
+  const lvlTxt = "ALL SIGNALS · " + data.length;
   return `<div class="split-pane"><div class="pane-head"><span>${label}</span>` +
     `<span style="display:flex;gap:8px;align-items:center"><span>${lvlTxt}</span></span><span>${data.length}</span></div><div class="pane-body">${body}</div></div>`;
 }
@@ -1924,15 +1924,8 @@ function wsCmp(a, b) {
   return ((b.c1 || 0) - (a.c1 || 0)) || ((+b.pct || 0) - (+a.pct || 0)) || (wsC2(a) - wsC2(b)) || (a.c - b.c) || (a.r - b.r) || (a.s1 - b.s1);
 }
 function wsBuild(list) {
-  var bk = {}, i, x, k, top = [];
-  for (i = 0; i < list.length; i++) {
-    x = list[i];
-    k = x.pair + "|" + (x.sess || 1) + "|" + x.c;
-    if (!bk[k] || wsCmp(x, bk[k]) < 0) bk[k] = x;
-  }
-  for (k in bk) top.push(bk[k]);
+  var top = list.slice();
   top.sort(wsCmp);
-  top = top.slice(0, 10);
   return top.sort(function (a, b) { return ((+b.pct || 0) - (+a.pct || 0)) || wsCmp(a, b); });
 }
 
@@ -1941,56 +1934,12 @@ function renderTable() {
   $("lvlsBtn").classList.toggle("on", lvlsOn);
   $("ordBtn").classList.toggle("on", ordOn);
   $("row0Btn").classList.toggle("on", row0Only);
-  if (lvlsOn) $("levelFilter").value = "__ALL__";
-  $("levelFilter").disabled = $("filterPct").disabled = lvlsOn;
 
-  const minPct = parseInt($("filterPct").value) || 0, lv = levelFilter();
-  if (sessSel != null && sessSel > last.sessCount) sessSel = null;
+  const activeSourceRevs = allRevs.filter(x => !x._isPrimeWinner && !x._wb && !x._w0);
+  const activeSourceMoms = allMoms.filter(x => !x._isPrimeWinner && !x._wb && !x._w0);
 
-  const primeRevs = allRevs.filter(x => x._isPrimeWinner);
-  const primeMoms = allMoms.filter(x => x._isPrimeWinner);
-  const rawRevs = allRevs.filter(x => !x._isPrimeWinner && !x._wb && !x._w0);
-    const rawMoms = allMoms.filter(x => !x._isPrimeWinner && !x._wb && !x._w0);
-    const wbRevs = allRevs.filter(x => x._wb);
-    const wbMoms = allMoms.filter(x => x._wb);
-
-  const activeSourceRevs = row0Only ? allRevs.filter(x => x._w0) : wbRevs;
-    const activeSourceMoms = row0Only ? allMoms.filter(x => x._w0) : wbMoms;
-
-  var _lvPre = activeSourceRevs.concat(activeSourceMoms).filter(function (x) {
-    return x.pct >= minPct && matchesLevel(x, lv) && (!row0Only || x.r === 0) && (sessSel == null || (x.sess || 1) === sessSel);
-  });
-  Object.keys(lvlAll).forEach(function (k) { delete lvlAll[k]; });
-  _lvPre.forEach(function (x) { lvlAll[x.s1] = 1; });
-  
-
-  var c2k = x => x.type === "MOM" ? (x.c1 || 0) - (x.c2 || 0) : (x.c2 || 0);
-  const baseFn = x => x.pct >= minPct && matchesLevel(x, lv) && (!row0Only || x.r === 0) && (minC2 == null || (x.c2 || 0) === minC2);
-  const filterFn = x => baseFn(x) && (sessSel == null || (x.sess || 1) === sessSel);
-
-  const lvlOrd = list => lvlDir ? list.sort((a, b) => (lvlDir === 1 ? a.s1 - b.s1 : b.s1 - a.s1) || b.pct - a.pct || (b.c1 || 0) - (a.c1 || 0) || a.c - b.c || a.r - b.r) : list;
-
-  // When multiple pairs or slices are active, pick the 1 Best Prime Winner per level across the active view
-  const bestPrimePerLevel = list => {
-    if (!bestLvl) return list;
-    const b = {};
-    list.forEach(x => {
-      const k = (x.sess || 1) + "|" + x.s1, o = b[k];
-      if (!o) { b[k] = x; return; }
-      const xDurable = (x.primeReason || "").indexOf("EARLY_DURABLE_PRIME") === 0 ? 1 : 0;
-      const oDurable = (o.primeReason || "").indexOf("EARLY_DURABLE_PRIME") === 0 ? 1 : 0;
-      if (xDurable !== oDurable) {
-        if (xDurable > oDurable) b[k] = x;
-        return;
-      }
-      if (x.pct > o.pct || (x.pct === o.pct && (x.c1 || 0) > (o.c1 || 0))) b[k] = x;
-    });
-    const out = list.filter(x => b[(x.sess || 1) + "|" + x.s1] === x);
-    return lvlDir ? out : out.sort((a, b2) => (a.s1 - b2.s1) || (a.c - b2.c) || (a.r - b2.r));
-  };
-
-  const rev = wsBuild(activeSourceRevs.filter(filterFn).filter(x => lvlSel == null || x.s1 === lvlSel));
-    const mom = wsBuild(activeSourceMoms.filter(filterFn).filter(x => lvlSel == null || x.s1 === lvlSel));
+  const rev = wsBuild(activeSourceRevs);
+  const mom = wsBuild(activeSourceMoms);
 
   const area = $("tableArea"), rank = "";
   if (xsView && last.sessCount > 1 && sessSel == null) { area.innerHTML = rank + buildXsHTML(); return; }
