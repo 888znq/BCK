@@ -1772,17 +1772,17 @@ function buildRow(d) {
 }
 
 function buildRows(data) {
-  return data.map(buildRow).join("");
+  return data.filter(d => lvlSel == null || d.s1 === lvlSel).map(buildRow).join("");
 }
 
 function buildPane(label, data) {
   const hb = "background:none;border:1px solid var(--border2);color:inherit;cursor:pointer;padding:0 3px;font:inherit;font-size:9px;border-radius:3px;margin:0 2px";
-  const stH = `<span>LEVEL</span>`;
+  const stH = `<button type="button" onclick="toggleLvlSort()" title="Toggle Level: click to cycle ALL, X1 to X9" style="${hb};padding:0 8px">LVL ${lvlSel == null ? "ALL" : "X" + lvlSel}</button>`;
   const c2H = `<span>C2</span>`;
   const body = data.length
     ? `<table>${SIG_COLS}<thead><tr><th>PAIR</th><th>CYCLE</th><th>ROW</th><th>${stH}</th><th>C1</th><th>${c2H}</th><th>PROB%</th></tr></thead><tbody>${buildRows(data)}</tbody></table>`
     : '<div class="state-empty"><span>○</span><span>No signals</span></div>';
-  const lvlTxt = "ALL SIGNALS · " + data.length;
+  const lvlTxt = (lvlSel == null ? "ALL LEVELS" : "X" + lvlSel + "→X" + (lvlSel + 1)) + " · " + data.length;
   return `<div class="split-pane"><div class="pane-head"><span>${label}</span>` +
     `<span style="display:flex;gap:8px;align-items:center"><span>${lvlTxt}</span></span><span>${data.length}</span></div><div class="pane-body">${body}</div></div>`;
 }
