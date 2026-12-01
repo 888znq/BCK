@@ -1500,7 +1500,19 @@ function dethHtml() {
     });
   });
   var lbl = sel ? "S" + sel : (used > 1 ? used + " SLICES" : "FULL RANGE");
-  var head = '<div onclick="toggleDethOpen()" style="flex:none;cursor:pointer;padding:6px 8px;border-bottom:1px solid var(--border2);font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--green);display:flex;justify-content:space-between"><span>DEATHS PER C1 &middot; ' + lbl + ' &middot; MOM ' + tot.MOM + ' &middot; REV ' + tot.REV + '</span><span>' + (dethOpen ? "\u25BE" : "\u25B8") + '</span></div>';
+    var bst = { REV: {}, MOM: {} }, bestTxt = "";
+    keys.forEach(function (bk) {
+      ["REV", "MOM"].forEach(function (bt) {
+        var bs = dethAcc[bk][bt], bq;
+        for (bq in bs) bst[bt][bq] = (bst[bt][bq] || 0) + bs[bq];
+      });
+    });
+    ["REV", "MOM"].forEach(function (bt) {
+      var bl = 0, bq;
+      for (bq in bst[bt]) if (bst[bt][bq] > 0 && +bq > bl) bl = +bq;
+      bestTxt += " &middot; " + bt + " " + (bl ? "C1-" + bl + " (" + bst[bt][bl] + ")" : "--");
+    });
+  var head = '<div onclick="toggleDethOpen()" style="flex:none;cursor:pointer;padding:6px 8px;border-bottom:1px solid var(--border2);font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--green);display:flex;justify-content:space-between"><span>DEATHS PER C1 &middot; ' + lbl + ' &middot; MOM ' + tot.MOM + ' &middot; REV ' + tot.REV + ' &middot; BEST' + bestTxt + '</span><span>' + (dethOpen ? "\u25BE" : "\u25B8") + '</span></div>';
   if (!dethOpen) return '<div style="flex:none">' + head + '</div>';
   var N = Math.max(10, mx), n = Math.min(N, 40);
   var tbl = function (tp) {
