@@ -1499,7 +1499,7 @@ function dethMomHtml(h, lbl) {
     on = L === c.best;
     rows += '<tr style="' + (on ? "background:var(--green);color:#000432;font-weight:700" : "") + '"><td style="' + td + '">C1-' + L + '</td><td style="' + td + '">' + d + '</td><td style="' + td + '">' + (suf[L] ? Math.round(d * 100 / suf[L]) + "%" : "--") + '</td></tr>';
   }
-  return '<div style="' + box + '"><div style="padding:4px 8px;color:var(--green)">MOM CEILING &middot; ' + lbl + ' &middot; C1-' + c.best + ' (' + c.bn + '/' + c.tot + ')</div><table style="border-collapse:collapse"><tr><td style="' + td + '">LEVEL</td><td style="' + td + '">DEAD</td><td style="' + td + '">RATE</td></tr>' + rows + '</table></div>';
+  return '<div style="' + box + '"><div style="padding:4px 8px;color:var(--green)">MOM CEILING &middot; ' + lbl + ' &middot; C1-' + c.best + ' (' + c.bn + '/' + c.tot + ')</div><table style="border-collapse:collapse;width:auto;table-layout:auto;font-size:13px"><tr><td style="' + td + '">LEVEL</td><td style="' + td + '">DEAD</td><td style="' + td + '">RATE</td></tr>' + rows + '</table></div>';
 }
 function dethSessHtml() {
   var keys = Object.keys(dethAcc).map(Number).sort(function (a, b) { return a - b; });
@@ -1520,7 +1520,7 @@ function dethSessHtml() {
   var ca = dethCeil(all);
   rows += '<tr style="background:var(--green);color:#000432;font-weight:700"><td style="' + td + '">ALL</td><td style="' + td + '">DAY</td><td style="' + td + '">' + ca.tot + '</td><td style="' + td + '">' + (ca.best ? "C1-" + ca.best : "--") + '</td><td style="' + td + '">' + ca.bn + '</td><td style="' + td + '">' + (ca.rc ? Math.round(ca.bn * 100 / ca.rc) + "%" : "--") + '</td></tr>';
   var modeTxt = mBest ? "MOST COMMON HOURLY CEILING &middot; C1-" + mBest + " in " + mN + "/" + keys.length + " sessions" : "NO CEILING YET";
-  return '<div style="' + box + '"><div style="padding:4px 8px;color:var(--green)">' + modeTxt + '</div><table style="border-collapse:collapse"><tr><td style="' + td + '">SESS</td><td style="' + td + '">TIME IST</td><td style="' + td + '">DEAD</td><td style="' + td + '">CEIL</td><td style="' + td + '">AT</td><td style="' + td + '">RATE</td></tr>' + rows + '</table></div>';
+  return '<div style="' + box + '"><div style="padding:4px 8px;color:var(--green)">' + modeTxt + '</div><table style="border-collapse:collapse;width:auto;table-layout:auto;font-size:13px"><tr><td style="' + td + '">SESS</td><td style="' + td + '">TIME IST</td><td style="' + td + '">DEAD</td><td style="' + td + '">CEIL</td><td style="' + td + '">AT</td><td style="' + td + '">RATE</td></tr>' + rows + '</table></div>';
 }
 function toggleDethOpen() { dethOpen = !dethOpen; renderTable(); }
 function dethHtml() {
