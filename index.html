@@ -1620,7 +1620,7 @@ function dethHtml() {
       bestTxt += " &middot; " + bt + " " + (bl ? "C1-" + bl + " (" + bst[bt][bl] + ")" : "--");
     });
   var head = '<div onclick="toggleDethOpen()" style="flex:none;cursor:pointer;padding:6px 8px;border-bottom:1px solid var(--border2);font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--green);display:flex;justify-content:space-between"><span>DEATHS PER C1 &middot; ' + lbl + ' &middot; MOM ' + tot.MOM + ' &middot; REV ' + tot.REV + '</span></div>';
-  return '<div style="flex:none">' + head + (dethOpen ? '<div style="flex:none;display:flex;gap:12px;align-items:flex-start;max-height:44vh;overflow:auto;padding:6px 8px">' + dethMomHtml2(a.MOM, lbl, dethSurvAgg(sel)) + dethSessHtml2() + '</div>' : '') + '</div>';
+  return '<div style="flex:none">' + head + (dethOpen ? '<div style="flex:none;display:flex;gap:12px;align-items:flex-start;max-height:44vh;overflow:auto;padding:6px 8px">' + dethMomHtml2(a.MOM, lbl, dethSurvAgg(sel)) + dethSessHtml2() + dethDaysHtml() + '</div>' : '') + '</div>';
     var N = Math.max(10, mx), n = Math.min(N, 40);
   var tbl = function (tp) {
     var h = a[tp], cnt = [], pk = 0, rows = "", rr, kk, c, lab, st;
@@ -1662,7 +1662,80 @@ function startScan() {
   if (scanRunning) setScanView(true);
 }
 
+var nDays = 1, multiDays = [], multiBusy = false, scanOk = false;
+function dayStr(base, back) {
+  return new Date(new Date(base + "T00:00:00Z").getTime() - back * 86400000).toISOString().slice(0, 10);
+}
+function dethSumDays(dst, src) {
+  var sk, d, t, s, k, ts = ["REV", "MOM", "SURV"], ti;
+  for (sk in src) {
+    d = dst[sk] || (dst[sk] = { REV: {}, MOM: {}, SURV: {} });
+    for (ti = 0; ti < ts.length; ti++) {
+      t = ts[ti];
+      s = src[sk][t] || {};
+      if (!d[t]) d[t] = {};
+      for (k in s) d[t][k] = (d[t][k] || 0) + s[k];
+    }
+  }
+}
+function dethDayStat() {
+  var h = {}, s = {}, sk, k, m, sv;
+  for (sk in dethAcc) {
+    m = dethAcc[sk].MOM || {};
+    sv = dethAcc[sk].SURV || {};
+    for (k in m) h[k] = (h[k] || 0) + m[k];
+    for (k in sv) s[k] = (s[k] || 0) + sv[k];
+  }
+  return dethLv(h, s);
+}
+function dethDaysHtml() {
+  if (multiDays.length < 2) return "";
+  var td = "padding:3px 10px;text-align:center;border:1px solid var(--border2);";
+  var box = "flex:none;font-family:var(--mono);font-size:12px;color:var(--text-mid);";
+  var rows = "", tD = 0, tS = 0, zd = 0, zt = 0, i, r;
+  for (i = 0; i < multiDays.length; i++) {
+    r = multiDays[i];
+    tD += r.tD; tS += r.tS; zd += r.zd; zt += r.zt;
+    rows += '<tr><td style="' + td + '">' + r.d + '</td><td style="' + td + '">' + r.tD + '</td><td style="' + td + '">' + r.tS + '</td><td style="' + td + '">' + r.zd + '/' + r.zt + '</td><td style="' + td + '">' + (r.zt ? Math.round(r.zd * 100 / r.zt) + "%" : "--") + '</td></tr>';
+  }
+  rows += '<tr style="background:var(--green);color:#000432;font-weight:700"><td style="' + td + '">TOTAL</td><td style="' + td + '">' + tD + '</td><td style="' + td + '">' + tS + '</td><td style="' + td + '">' + zd + '/' + zt + '</td><td style="' + td + '">' + (zt ? Math.round(zd * 100 / zt) + "%" : "--") + '</td></tr>';
+  return '<div style="' + box + '"><div style="padding:4px 8px;color:var(--green)">PER DAY &middot; C1-' + dethZone + '+ BREAK RATE (BREAK-EVEN ~53%)</div><table style="border-collapse:collapse;width:auto;table-layout:auto;font-size:13px"><tr><td style="' + td + '">DATE</td><td style="' + td + '">DEAD</td><td style="' + td + '">ALIVE</td><td style="' + td + '">C1-' + dethZone + '+</td><td style="' + td + '">RATE</td></tr>' + rows + '</table></div>';
+}
 async function runScan() {
+  if (multiBusy || scanRunning) { cancelFlag = true; return; }
+  multiBusy = true;
+  var base = cfg.date, n = nDays, acc = {}, list = [], i, z, dsEl = $("bDays");
+  if (dsEl) dsEl.style.display = "none";
+  try {
+    for (i = 0; i < n; i++) {
+      cfg.date = dayStr(base, i);
+      scanOk = false;
+      if (n > 1) toast("Day " + (i + 1) + "/" + n + ": " + cfg.date, "ok", 2500);
+      setScanView(true);
+      await runScanOne();
+      if (!scanOk) break;
+      z = dethDayStat();
+      list.push({ d: cfg.date, tD: z.tD, tS: z.tS, zd: z.zd, zt: z.zt });
+      dethSumDays(acc, dethAcc);
+    }
+  } finally {
+    cfg.date = base;
+    multiBusy = false;
+    setScanView(false);
+    if (dsEl) dsEl.style.display = "";
+  }
+  if (n > 1 && list.length) {
+    dethAcc = acc;
+    multiDays = list;
+    renderBar();
+    renderTable();
+    toast("Summed " + list.length + " day(s) of deaths", "ok", 5000);
+  } else {
+    multiDays = [];
+    renderBar();
+  }
+}
+async function runScanOne() {
   if (scanRunning) { cancelFlag = true; return; }
 
   const pairs = allPairsMode ? ALL_PAIRS : (selPairs.size ? ALL_PAIRS.filter(p => selPairs.has(p)) : ALL_PAIRS);
@@ -1762,7 +1835,7 @@ async function runScan() {
     const nMom = allMoms.filter(x => x._isPrimeWinner && x.pct >= minPct).length;
     setProgress(100, "Complete", `Done — ${nRev} REV Prime Levels | ${nMom} MOM Prime Levels`);
     $("filterBar").classList.remove("show");
-    $("filterPct").value = minPct;
+    $("filterPct").value = minPct; scanOk = true;
     renderTable();
     if (skippedRef.length) toast(`Skipped (no reference): ${skippedRef.join(", ")} — ${nRev + nMom} prime signals`, "err", 7000);
     else toast(`Scan complete — ${nRev + nMom} prime levels`, "ok");
@@ -2634,6 +2707,19 @@ $("bar").addEventListener("change", function (e) {
 
 // ── init ──
 try { lvlSel = 1; } catch (eLv) {}
+(function () {
+  var ds = document.createElement("select");
+  ds.id = "bDays";
+  ds.style.cssText = "position:fixed;left:20px;bottom:calc(9dvh + 20px);z-index:1000;padding:6px 10px;background:#121826;color:#f8fafc;border:1px solid var(--border2);border-radius:6px;font-family:var(--mono);font-size:13px;cursor:pointer";
+  [1, 2, 3, 5, 7, 10, 14].forEach(function (k) {
+    var o = document.createElement("option");
+    o.value = k;
+    o.textContent = k === 1 ? "1 DAY" : k + " DAYS";
+    ds.appendChild(o);
+  });
+  ds.onchange = function () { nDays = +ds.value || 1; };
+  document.body.appendChild(ds);
+})();
 renderBar();
 (async () => {
   try {
