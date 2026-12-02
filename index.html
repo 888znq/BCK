@@ -1140,6 +1140,7 @@ function workerMain() {
                   for (let dix = 0; dix < 2 * stD.c; dix++) {
                     if (stD.dR[dix]) dethRev[stD.dR[dix]] = (dethRev[stD.dR[dix]] || 0) + 1;
                     if (stD.dM[dix]) dethMom[stD.dM[dix]] = (dethMom[stD.dM[dix]] || 0) + 1;
+                                        if (!stD.dM[dix] && stD.dn1[dix] >= 1 && stD.dn2[dix] === stD.dn1[dix]) dethMom["s" + stD.dn1[dix]] = (dethMom["s" + stD.dn1[dix]] || 0) + 1;
                   }
                 }
         self.postMessage({
@@ -1477,9 +1478,9 @@ let lastLog = "";
 var dethAcc = {};
 var dethOpen = true;
 function dethAdd(sess, rv, mm) {
-  var a = dethAcc[sess] || (dethAcc[sess] = { REV: {}, MOM: {} }), k;
+  var a = dethAcc[sess] || (dethAcc[sess] = { REV: {}, MOM: {}, SURV: {} }), k;
   if (rv) for (k in rv) a.REV[k] = (a.REV[k] || 0) + rv[k];
-  if (mm) for (k in mm) a.MOM[k] = (a.MOM[k] || 0) + mm[k];
+  if (mm) for (k in mm) { if (k.charAt(0) === "s") a.SURV[k.slice(1)] = (a.SURV[k.slice(1)] || 0) + mm[k]; else a.MOM[k] = (a.MOM[k] || 0) + mm[k]; }
 }
 function dethCeil(h) {
   var mx = 0, tot = 0, best = 0, bn = 0, rc = 0, k, L;
@@ -1522,6 +1523,71 @@ function dethSessHtml() {
   var modeTxt = mBest ? "MOST COMMON HOURLY CEILING &middot; C1-" + mBest + " in " + mN + "/" + keys.length + " sessions" : "NO CEILING YET";
   return '<div style="' + box + '"><div style="padding:4px 8px;color:var(--green)">' + modeTxt + '</div><table style="border-collapse:collapse;width:auto;table-layout:auto;font-size:13px"><tr><td style="' + td + '">SESS</td><td style="' + td + '">TIME IST</td><td style="' + td + '">DEAD</td><td style="' + td + '">CEIL</td><td style="' + td + '">AT</td><td style="' + td + '">RATE</td></tr>' + rows + '</table></div>';
 }
+var dethZone = 7;
+function dethSurvAgg(sel) {
+  var o = {}, sk, k, s;
+  for (sk in dethAcc) {
+    if (sel && +sk !== sel) continue;
+    s = dethAcc[sk].SURV || {};
+    for (k in s) o[k] = (o[k] || 0) + s[k];
+  }
+  return o;
+}
+function dethLv(h, sv) {
+  var mx = 0, tD = 0, tS = 0, k, L, sT = 0, sA = 0, suf = {}, sufA = {}, rows = [], zd = 0, zt = 0, d, tr;
+  for (k in h) { if (+h[k] > 0) { tD += +h[k]; if (+k > mx) mx = +k; } }
+  for (k in sv) { if (+sv[k] > 0) { tS += +sv[k]; if (+k > mx) mx = +k; } }
+  for (L = mx; L >= 2; L--) {
+    sT += (+h[L] || 0) + (+sv[L] || 0);
+    sA += (+sv[L] || 0);
+    suf[L] = sT;
+    sufA[L] = sA;
+  }
+  for (L = 2; L <= mx; L++) {
+    d = +h[L] || 0;
+    tr = suf[L] || 0;
+    rows.push({ lv: L, d: d, alive: sufA[L] || 0, tried: tr, rate: tr ? d * 100 / tr : -1 });
+    if (L >= dethZone) { zd += d; zt += tr; }
+  }
+  return { mx: mx, tD: tD, tS: tS, rows: rows, zd: zd, zt: zt };
+}
+function dethMomHtml2(h, lbl, sv) {
+  var z = dethLv(h, sv), i, r, best = null, out = "";
+  var td = "padding:3px 12px;text-align:center;border:1px solid var(--border2);";
+  var box = "flex:none;font-family:var(--mono);font-size:12px;color:var(--text-mid);";
+  if (!z.rows.length) return '<div style="' + box + 'padding:6px 8px">MOM HONEST RATE &middot; ' + lbl + ' &middot; NO DATA</div>';
+  for (i = 0; i < z.rows.length; i++) {
+    r = z.rows[i];
+    if (r.tried >= 30 && (!best || r.rate > best.rate || (r.rate === best.rate && r.lv > best.lv))) best = r;
+  }
+  for (i = 0; i < z.rows.length; i++) {
+    r = z.rows[i];
+    out += '<tr style="' + (best && r.lv === best.lv ? "background:var(--green);color:#000432;font-weight:700" : "") + '"><td style="' + td + '">C1-' + r.lv + '</td><td style="' + td + '">' + r.d + '</td><td style="' + td + '">' + r.alive + '</td><td style="' + td + '">' + r.tried + '</td><td style="' + td + '">' + (r.tried ? Math.round(r.rate) + "%" : "--") + '</td></tr>';
+  }
+  var head = 'MOM HONEST RATE &middot; ' + lbl + ' &middot; DEAD ' + z.tD + ' &middot; ALIVE AT END ' + z.tS + (best ? ' &middot; BEST C1-' + best.lv + ' ' + Math.round(best.rate) + '% of ' + best.tried : ' &middot; BEST --');
+  var zone = 'C1-' + dethZone + '+ ZONE &middot; ' + z.zd + '/' + z.zt + (z.zt ? ' = ' + Math.round(z.zd * 100 / z.zt) + '%' : '') + ' &middot; BREAK-EVEN ~53%';
+  return '<div style="' + box + '"><div style="padding:4px 8px;color:var(--green)">' + head + '</div><div style="padding:2px 8px">' + zone + '</div><table style="border-collapse:collapse;width:auto;table-layout:auto;font-size:13px"><tr><td style="' + td + '">LEVEL</td><td style="' + td + '">DEAD</td><td style="' + td + '">ALIVE&ge;</td><td style="' + td + '">TRIED</td><td style="' + td + '">RATE</td></tr>' + out + '</table></div>';
+}
+function dethSessHtml2() {
+  var keys = Object.keys(dethAcc).map(Number).sort(function (a, b) { return a - b; });
+  if (!keys.length) return "";
+  var st = String(last.startIST || "05:30").split(":"), b0 = (+st[0]) * 60 + (+st[1]), sm = +last.sessMin || 0;
+  var td = "padding:3px 10px;text-align:center;border:1px solid var(--border2);";
+  var box = "flex:none;font-family:var(--mono);font-size:12px;color:var(--text-mid);";
+  var rows = "", allH = {}, allS = {}, i, sk, h, sv, z, k;
+  for (i = 0; i < keys.length; i++) {
+    sk = keys[i];
+    h = (dethAcc[sk] && dethAcc[sk].MOM) || {};
+    sv = (dethAcc[sk] && dethAcc[sk].SURV) || {};
+    z = dethLv(h, sv);
+    for (k in h) allH[k] = (allH[k] || 0) + (+h[k] || 0);
+    for (k in sv) allS[k] = (allS[k] || 0) + (+sv[k] || 0);
+    rows += '<tr><td style="' + td + '">S' + sk + '</td><td style="' + td + '">' + (sm ? hm(b0 + (sk - 1) * sm) + "-" + hm(b0 + sk * sm) : "FULL") + '</td><td style="' + td + '">' + z.tD + '</td><td style="' + td + '">' + z.tS + '</td><td style="' + td + '">' + z.zd + '/' + z.zt + '</td><td style="' + td + '">' + (z.zt ? Math.round(z.zd * 100 / z.zt) + "%" : "--") + '</td></tr>';
+  }
+  z = dethLv(allH, allS);
+  rows += '<tr style="background:var(--green);color:#000432;font-weight:700"><td style="' + td + '">ALL</td><td style="' + td + '">DAY</td><td style="' + td + '">' + z.tD + '</td><td style="' + td + '">' + z.tS + '</td><td style="' + td + '">' + z.zd + '/' + z.zt + '</td><td style="' + td + '">' + (z.zt ? Math.round(z.zd * 100 / z.zt) + "%" : "--") + '</td></tr>';
+  return '<div style="' + box + '"><div style="padding:4px 8px;color:var(--green)">PER HOUR &middot; C1-' + dethZone + '+ BREAK RATE (BREAK-EVEN ~53%)</div><table style="border-collapse:collapse;width:auto;table-layout:auto;font-size:13px"><tr><td style="' + td + '">SESS</td><td style="' + td + '">TIME IST</td><td style="' + td + '">DEAD</td><td style="' + td + '">ALIVE</td><td style="' + td + '">C1-' + dethZone + '+</td><td style="' + td + '">RATE</td></tr>' + rows + '</table></div>';
+}
 function toggleDethOpen() { dethOpen = !dethOpen; renderTable(); }
 function dethHtml() {
   var keys = Object.keys(dethAcc);
@@ -1554,7 +1620,7 @@ function dethHtml() {
       bestTxt += " &middot; " + bt + " " + (bl ? "C1-" + bl + " (" + bst[bt][bl] + ")" : "--");
     });
   var head = '<div onclick="toggleDethOpen()" style="flex:none;cursor:pointer;padding:6px 8px;border-bottom:1px solid var(--border2);font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--green);display:flex;justify-content:space-between"><span>DEATHS PER C1 &middot; ' + lbl + ' &middot; MOM ' + tot.MOM + ' &middot; REV ' + tot.REV + '</span></div>';
-  return '<div style="flex:none">' + head + (dethOpen ? '<div style="flex:none;display:flex;gap:12px;align-items:flex-start;max-height:44vh;overflow:auto;padding:6px 8px">' + dethMomHtml(a.MOM, lbl) + dethSessHtml() + '</div>' : '') + '</div>';
+  return '<div style="flex:none">' + head + (dethOpen ? '<div style="flex:none;display:flex;gap:12px;align-items:flex-start;max-height:44vh;overflow:auto;padding:6px 8px">' + dethMomHtml2(a.MOM, lbl, dethSurvAgg(sel)) + dethSessHtml2() + '</div>' : '') + '</div>';
     var N = Math.max(10, mx), n = Math.min(N, 40);
   var tbl = function (tp) {
     var h = a[tp], cnt = [], pk = 0, rows = "", rr, kk, c, lab, st;
